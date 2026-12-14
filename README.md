@@ -40,6 +40,12 @@ It opens the app in your browser; close the black window to stop it.
 Past searches, including Excel files already in this folder, are listed on the left. The command line
 below still works exactly as before. Install the app's extra packages once with `pip install -r requirements.txt`.
 
+### Running it on a server for a few people
+
+To let a small team use it over Tailscale from an always-on Windows computer (shared password, starts at boot), follow
+[`docs/deploy-windows-laptop.md`](docs/deploy-windows-laptop.md). It is not meant for Vercel or other serverless hosting:
+a search runs for minutes and the app keeps its history and Excel files on disk.
+
 ## Usage
 
 ```bash
