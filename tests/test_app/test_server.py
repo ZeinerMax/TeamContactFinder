@@ -26,7 +26,7 @@ def make(tmp_path, script="print('x tcf: Added sc-a.at (High)')", interpret=None
     rm = RunManager(project)
     rm.cmd_prefix = [sys.executable, "-c", script]
     app = server.create_app(project, tmp_path / "data", client_factory=lambda key: object(), run_manager=rm)
-    return TestClient(app), project
+    return TestClient(app, base_url="http://127.0.0.1:8765"), project
 
 
 def read_sse(client, run_id):
@@ -136,6 +136,44 @@ def test_startup_marks_interrupted_and_imports(tmp_path):
     store.add(HistoryEntry(id="r", sentence="s", model=None, settings=None, output_file="r.xlsx", title="r",
                            status="running", created="2026-12-01T10:00:00", team_count=0))
     wb = openpyxl.Workbook(); wb.active.title = "Contacts"; wb.save(project / "old_results.xlsx")
-    c = TestClient(server.create_app(project, tmp_path / "data", client_factory=lambda k: object()))
+    c = TestClient(server.create_app(project, tmp_path / "data", client_factory=lambda k: object()), base_url="http://127.0.0.1")
     statuses = {e["title"]: e["status"] for e in c.get("/api/history").json()}
     assert statuses == {"r": "interrupted", "old results": "imported"}
+
+
+def test_foreign_host_header_rejected(tmp_path):
+    # DNS rebinding: an attacker's hostname pointing at 127.0.0.1 must not read data
+    c, _ = make(tmp_path)
+    assert c.get("/api/history", headers={"host": "evil.example"}).status_code == 400
+    assert c.get("/api/history", headers={"host": "localhost:8765"}).status_code == 200
+
+
+def test_cross_site_post_rejected(tmp_path):
+    c, _ = make(tmp_path)
+    r = c.post("/api/config", json={"api_key": "attacker"}, headers={"origin": "https://evil.example"})
+    assert r.status_code == 403
+    assert c.get("/api/config").json()["has_api_key"] is False
+    ok = c.post("/api/config", json={"model": "claude-haiku-5-5"}, headers={"origin": "http://127.0.0.1:8765"})
+    assert ok.status_code == 200
+
+
+def test_lost_race_leaves_no_history_entry(tmp_path):
+    # Two clicks can both pass the is_running() check; the loser must not leave a "failed" entry.
+    from app.runner import RunBusy
+    c, _ = make(tmp_path)
+
+    def busy(*a, **k):
+        raise RunBusy("A search is already running")
+    c.app.state.runs.start = busy
+    r = c.post("/api/searches", json={"sentence": "s", "model": "claude-opus-5-5", "settings": SETTINGS, "dry_run": False})
+    assert r.status_code == 409
+    assert c.get("/api/history").json() == []
+
+
+def test_validation_error_detail_is_readable_text(tmp_path):
+    c, _ = make(tmp_path)
+    bad = {**SETTINGS, "country": None}
+    r = c.post("/api/searches", json={"sentence": "s", "model": "claude-opus-5-5", "settings": bad, "dry_run": True})
+    assert r.status_code == 422
+    detail = r.json()["detail"]
+    assert isinstance(detail, str) and "country" in detail

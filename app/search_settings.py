@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class SearchSettings(BaseModel):
@@ -16,6 +16,14 @@ class SearchSettings(BaseModel):
     language: Literal["de", "en", "cs"] | None = Field(default=None, description="Query language, or null for the country's default")
     max_teams: int = Field(default=30, ge=1, le=200, description="Max new teams to add")
     output_name: str = Field(description="Short snake_case file name without extension")
+
+    @field_validator("max_teams", mode="before")
+    @classmethod
+    def _clamp_max_teams(cls, v):
+        # Claude may ask for more than the finder allows; clamp instead of failing the whole request.
+        if isinstance(v, (int, float)) or (isinstance(v, str) and v.strip().isdigit()):
+            return max(1, min(200, int(v)))
+        return v
 
 
 def safe_output_path(output_name: str, project_dir: Path) -> Path:

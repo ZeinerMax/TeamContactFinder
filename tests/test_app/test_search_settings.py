@@ -34,6 +34,8 @@ def test_safe_output_path_dedupes(tmp_path):
     assert safe_output_path("ski.xlsx", tmp_path).name == "ski_2.xlsx"
 
 
-def test_max_teams_bounds():
+def test_max_teams_clamped_to_range():
+    assert make(max_teams=500).max_teams == 200
+    assert make(max_teams=0).max_teams == 1
     with pytest.raises(ValidationError):
-        make(max_teams=0)
+        make(max_teams="many")

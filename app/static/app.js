@@ -239,12 +239,12 @@ async function startRun(dryRun) {
     return;
   }
   showError("setupError", "");
+  setRunning(true); // disable the buttons before the request, so a double-click can't start twice
   try {
     const data = await api("/api/searches", {
       method: "POST",
       body: { sentence: state.sentence, model: state.model, settings, dry_run: dryRun },
     });
-    setRunning(true);
     if (data.entry) {
       state.activeId = data.entry.id;
       history.replaceState(null, "", `#s=${encodeURIComponent(data.entry.id)}`);
@@ -252,6 +252,7 @@ async function startRun(dryRun) {
     }
     followRun(data.run_id, !dryRun, settings.max_teams);
   } catch (err) {
+    setRunning(false);
     showError("setupError", err.message);
   }
 }

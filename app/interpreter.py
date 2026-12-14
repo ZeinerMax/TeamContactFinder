@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import anthropic
+import pydantic
 
 from app import models_catalog
 from app.search_settings import SearchSettings
@@ -61,6 +62,11 @@ def interpret(sentence: str, model: str, client) -> SearchSettings:
         raise InterpretError("Could not reach Claude. Check your internet connection.")
     except anthropic.APIStatusError as exc:
         raise InterpretError(f"Claude returned an error (status {exc.status_code}).")
+    except pydantic.ValidationError:
+        # parse() validates inside the SDK call: a refusal or cut-off answer lands here.
+        raise InterpretError("Claude's answer could not be read (it may have declined). Try rewording it or another model.")
+    except anthropic.AnthropicError:
+        raise InterpretError("Something went wrong talking to Claude. Try again.")
 
     if response.stop_reason == "refusal":
         raise InterpretError("Claude declined this request. Try rewording it.")

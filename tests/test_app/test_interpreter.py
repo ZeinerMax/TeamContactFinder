@@ -77,3 +77,18 @@ def test_sentence_and_context_in_prompt():
         assert f'"{word}"' in interpreter.SYSTEM_PROMPT
     for country in REGIONS:
         assert country.lower() in interpreter.SYSTEM_PROMPT.lower()
+
+
+def test_unreadable_or_refused_output_raises_interpret_error():
+    import pydantic
+    try:
+        SearchSettings.model_validate_json("I can't help with that.")
+    except pydantic.ValidationError as exc:
+        err = exc
+    with pytest.raises(InterpretError, match="could not be read"):
+        interpret("x", "claude-opus-5-5", FakeClient(exc=err))
+
+
+def test_any_other_sdk_error_raises_interpret_error():
+    with pytest.raises(InterpretError):
+        interpret("x", "claude-opus-5-5", FakeClient(exc=anthropic.AnthropicError("boom")))

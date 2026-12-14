@@ -9,8 +9,12 @@ from pathlib import Path
 from typing import Any, Callable
 
 import anthropic
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, StreamingResponse
+from urllib.parse import urlparse
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -23,6 +27,7 @@ from app.settings_store import SettingsStore
 from app.xlsx_reader import read_results
 
 STATIC_DIR = Path(__file__).parent / "static"
+LOCAL_HOSTS = ["127.0.0.1", "localhost"]
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
@@ -72,6 +77,27 @@ def create_app(project_dir: Path, data_dir: Path,
     runs.on_finish = on_finish
 
     app = FastAPI(title="TeamContactFinder")
+    app.state.runs = runs
+
+    @app.exception_handler(RequestValidationError)
+    async def readable_validation_error(request: Request, exc: RequestValidationError):
+        parts = []
+        for err in exc.errors():
+            field = str(err.get("loc", ["?"])[-1]).replace("_", " ")
+            parts.append(f"{field}: {err.get('msg', 'invalid value')}")
+        return JSONResponse({"detail": "Please check the settings. " + "; ".join(parts)}, status_code=422)
+
+    @app.middleware("http")
+    async def same_origin_only(request: Request, call_next):
+        # Other websites open in the browser must not change settings or start runs.
+        origin = request.headers.get("origin")
+        if request.method not in ("GET", "HEAD", "OPTIONS") and origin:
+            if urlparse(origin).hostname not in LOCAL_HOSTS:
+                return JSONResponse({"detail": "Cross-site request blocked"}, status_code=403)
+        return await call_next(request)
+
+    # Added last so it runs first: rejects DNS-rebinding requests aimed at 127.0.0.1.
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL_HOSTS)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
     def config_out() -> dict:
@@ -138,10 +164,10 @@ def create_app(project_dir: Path, data_dir: Path,
             )
             history.add(entry)
         try:
-            runs.start(run_id, build_cli_args(s, Path(output.name), dry_run=body.dry_run), max_teams=s.max_teams)
+            app.state.runs.start(run_id, build_cli_args(s, Path(output.name), dry_run=body.dry_run), max_teams=s.max_teams)
         except RunBusy as exc:
             if entry:
-                history.update(run_id, status="failed", error=str(exc))
+                history.remove(run_id)  # lost a double-click race: leave no trace
             raise HTTPException(409, str(exc))
         return {"run_id": run_id, "entry": entry.__dict__ if entry else None}
 

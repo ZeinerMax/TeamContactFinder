@@ -331,6 +331,7 @@ def main(argv: list[str] | None = None) -> int:
 
             exporter.add_contact_row(row)
             logger.info("Added %s (%s)", candidate.domain, getattr(row.confidence, "value", row.confidence))
+            exporter.checkpoint()  # keep collected teams if the run is interrupted
             cache.mark_domain_processed(candidate.domain, "added")
 
             stats["processed"] += 1

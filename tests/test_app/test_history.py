@@ -50,3 +50,10 @@ def test_import_existing_xlsx(tmp_path):
     (e,) = store.list()
     assert (e.title, e.team_count, e.status, e.output_file) == ("switzerland slalom", 2, "imported", "switzerland_slalom.xlsx")
     assert store.import_existing_xlsx() == 0
+
+
+def test_remove(tmp_path):
+    store = HistoryStore(tmp_path / "history.json", tmp_path)
+    store.add(entry("a", "2026-12-14"))
+    store.remove("a")
+    assert HistoryStore(tmp_path / "history.json", tmp_path).list() == []

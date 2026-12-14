@@ -86,6 +86,11 @@ class HistoryStore:
                         setattr(e, k, v)
             self._write()
 
+    def remove(self, id: str) -> None:
+        with self._lock:
+            self._entries = [e for e in self._entries if e.id != id]
+            self._write()
+
     def mark_interrupted(self) -> None:
         with self._lock:
             changed = False
