@@ -23,6 +23,23 @@ pip install playwright
 playwright install chromium
 ```
 
+## Using the app (no VS Code needed)
+
+Double-click **`Start TeamContactFinder.bat`** in this folder (put a shortcut on your desktop if you like).
+It opens the app in your browser; close the black window to stop it.
+
+1. On first start, paste your Anthropic API key in **Settings** (or set `ANTHROPIC_API_KEY`). It is saved in
+   `app_data/settings.json` -- don't share that folder. Pick the default Claude model there too.
+2. Type what you're looking for in plain words, e.g. *youth ski racing clubs in Tirol with sponsors, 20 max*.
+   Claude turns it into the finder's settings (phrase, country, regions, language, max teams, file name).
+3. Check or edit the settings. **Preview candidates only** runs a dry run; **Run search** runs the finder.
+   The "Set up by" dropdown re-asks a different Claude model, so you can compare them.
+4. Results open as tables (Contacts, Skipped, Run log). Click a row for all columns. **Download Excel**
+   gives you the same `.xlsx` the command line writes. Every search gets its own new file.
+
+Past searches, including Excel files already in this folder, are listed on the left. The command line
+below still works exactly as before. Install the app's extra packages once with `pip install -r requirements.txt`.
+
 ## Usage
 
 ```bash
