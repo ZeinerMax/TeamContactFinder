@@ -177,3 +177,119 @@ def test_validation_error_detail_is_readable_text(tmp_path):
     assert r.status_code == 422
     detail = r.json()["detail"]
     assert isinstance(detail, str) and "country" in detail
+
+
+# ---------------- server mode: shared password, hosts, origin ----------------
+from app.settings_store import SettingsStore
+
+PASSWORD = "correct horse"
+
+
+def make_auth(tmp_path, allowed_hosts=(), password=PASSWORD):
+    if password:
+        SettingsStore(tmp_path / "data" / "settings.json").set_password(password)
+    project = tmp_path / "proj"
+    project.mkdir(exist_ok=True)
+    rm = RunManager(project)
+    rm.cmd_prefix = [sys.executable, "-c", "print('x')"]
+    app = server.create_app(project, tmp_path / "data", client_factory=lambda k: object(),
+                            run_manager=rm, allowed_hosts=allowed_hosts)
+    return TestClient(app, base_url="http://127.0.0.1:8765", follow_redirects=False)
+
+
+def login(c, password=PASSWORD):
+    return c.post("/api/login", json={"password": password})
+
+
+def test_unauthenticated_requests_refused(tmp_path):
+    c = make_auth(tmp_path)
+    r = c.get("/")
+    assert r.status_code == 302 and r.headers["location"] == "/login"
+    for path in ("/api/history", "/api/config", "/api/searches/x/results",
+                 "/api/searches/x/download", "/api/runs/x/events"):
+        assert c.get(path).status_code == 401, path
+    assert c.post("/api/config", json={"model": "claude-haiku-5-5"}).status_code == 401
+    assert c.post("/api/interpret", json={"sentence": "x"}).status_code == 401
+    assert c.get("/login").status_code == 200
+    assert c.get("/static/app.js").status_code == 200
+
+
+def test_login_flow_and_logout(tmp_path):
+    c = make_auth(tmp_path)
+    r = login(c, "wrong password")
+    assert r.status_code == 401 and r.json()["detail"] == "Wrong password"
+    assert PASSWORD not in r.text and "wrong password" not in r.text
+    ok = login(c)
+    assert ok.status_code == 200 and ok.json() == {"ok": True}
+    cookie = ok.headers["set-cookie"].lower()
+    assert "httponly" in cookie and "samesite=lax" in cookie
+    assert c.get("/api/history").status_code == 200
+    assert c.get("/").status_code == 200
+    assert c.post("/api/logout").status_code == 200
+    assert c.get("/api/history").status_code == 401
+
+
+def test_lockout_after_five_wrong_passwords(tmp_path):
+    c = make_auth(tmp_path)
+    for _ in range(5):
+        assert login(c, "nope nope nope").status_code == 401
+    r = login(c)  # even the right password is refused while locked
+    assert r.status_code == 429 and "Try again in" in r.json()["detail"]
+
+
+def test_tampered_or_old_cookie_rejected(tmp_path):
+    c = make_auth(tmp_path)
+    login(c)
+    token = c.cookies.get("tcf_session")
+    assert token
+    c.cookies.clear()
+    c.cookies.set("tcf_session", token[:-1] + ("0" if token[-1] != "0" else "1"))
+    assert c.get("/api/history").status_code == 401
+    # a cookie signed before the password changed stops working
+    c.cookies.clear()
+    c.cookies.set("tcf_session", token)
+    assert c.get("/api/history").status_code == 200
+    SettingsStore(tmp_path / "data" / "settings.json").set_password("a brand new password")
+    assert c.get("/api/history").status_code == 401
+
+
+def test_no_password_means_no_login_needed(tmp_path):
+    c = make_auth(tmp_path, password=None)
+    assert c.get("/api/history").status_code == 200
+    assert c.get("/api/config").json()["auth_enabled"] is False
+
+
+def test_config_reports_auth_enabled(tmp_path):
+    c = make_auth(tmp_path)
+    login(c)
+    assert c.get("/api/config").json()["auth_enabled"] is True
+
+
+def test_tailscale_hosts_allowed_and_foreign_rejected(tmp_path):
+    c = make_auth(tmp_path, password=None)
+    assert c.get("/api/history", headers={"host": "100.101.102.103:8765"}).status_code == 200
+    assert c.get("/api/history", headers={"host": "laptop.tail1234.ts.net:8765"}).status_code == 200
+    assert c.get("/api/history", headers={"host": "evil.example"}).status_code == 400
+    assert c.get("/api/history", headers={"host": "100.64.0.1.evil.example"}).status_code == 400
+    assert c.get("/api/history", headers={"host": "thinkpad:8765"}).status_code == 400
+
+
+def test_configured_host_name_allowed(tmp_path):
+    c = make_auth(tmp_path, allowed_hosts=["thinkpad"], password=None)
+    assert c.get("/api/history", headers={"host": "thinkpad:8765"}).status_code == 200
+
+
+def test_origin_must_match_host(tmp_path):
+    c = make_auth(tmp_path, allowed_hosts=["thinkpad"], password=None)
+    body = {"model": "claude-haiku-5-5"}
+    assert c.post("/api/config", json=body, headers={"host": "thinkpad:8765", "origin": "https://evil.example"}).status_code == 403
+    assert c.post("/api/config", json=body, headers={"host": "thinkpad:8765", "origin": "http://thinkpad:8765"}).status_code == 200
+    assert c.post("/api/config", json=body).status_code == 200  # no Origin header (scripts, curl)
+
+
+def test_parallel_wrong_logins_cannot_exceed_the_limit(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    c = make_auth(tmp_path)
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        codes = list(pool.map(lambda _: login(c, "wrong password").status_code, range(24)))
+    assert codes.count(401) == 5 and codes.count(429) == 19

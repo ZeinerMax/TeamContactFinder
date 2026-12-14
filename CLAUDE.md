@@ -47,10 +47,16 @@ Sponsor logic (`assess_sponsors`): 0 sponsors gives tier Unknown and chance Medi
 - Every app search writes a new `.xlsx` in the project root (name gets `_2`, `_3` if taken). `.xlsx` files already in the root are imported into the history on start.
 - Design and plan: `docs/superpowers/specs/2026-12-14-desktop-app-design.md`, `docs/superpowers/plans/2026-12-14-desktop-app.md`.
 
+### Server mode (added 2026-12-14)
+- `python -m app set-password` stores a scrypt hash + session secret in `app_data/settings.json`; login is enforced whenever a password is set (`app/auth.py`, cookie `tcf_session`, 5 wrong tries lock an address for 15 min). `python -m app --host 0.0.0.0 --port 8765 --no-browser --allowed-host <name>` refuses to start without a password.
+- `app/hostcheck.py`: allowed Host headers are localhost, 127.0.0.1, `*.ts.net`, Tailscale IPs (100.64.0.0/10) and `--allowed-host`/`TCF_ALLOWED_HOSTS` names; Origin of non-GET requests must equal Host.
+- `deploy/windows/`: `install-service.ps1` (restricts the folder's permissions because the task runs as SYSTEM, scheduled task at boot, firewall rule for the Tailscale adapter/range only, power settings; `run-server.bat` loops and restarts the app after a crash), `run-server.bat`, `update.bat`, `uninstall-service.ps1`. Checklist: `docs/deploy-windows-laptop.md`. The scripts were only syntax-checked on the dev PC; first real run is on the laptop.
+- Design/plan: `docs/superpowers/specs/2026-12-14-server-mode-design.md`, `docs/superpowers/plans/2026-12-14-server-mode.md`.
+
 ### App gotchas
 - The installed `anthropic` SDK is 2.x and uses `httpx2`, not `httpx` (an `httpx.Client` passed as `http_client` is rejected). Mock with `httpx2.MockTransport`.
 - `parse()` validates inside the SDK call, so a refusal or cut-off answer raises `pydantic.ValidationError`; `interpreter.py` maps it to a readable message.
-- Tests must use `TestClient(app, base_url="http://127.0.0.1")`, because the default host `testserver` is rejected by the host check.
+- Tests must use `TestClient(app, base_url="http://127.0.0.1:8765")`, because the default host `testserver` is rejected by the host check. When testing cookies, `c.cookies.clear()` before `c.cookies.set(...)`, or two cookies with the same name are sent.
 - Keep files LF: the repo has `core.autocrlf=false`; Python writes on Windows default to CRLF and then the whole file shows as changed.
 - The real Claude call had not been run against the live API at merge time (no key on the machine); the request shape was checked with a mock transport.
 

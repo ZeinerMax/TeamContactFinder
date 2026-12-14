@@ -23,6 +23,7 @@ async function api(path, opts = {}) {
     ...opts,
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
+  if (res.status === 401) { location.href = "/login"; throw new Error("Please log in."); }
   let data = null;
   try { data = await res.json(); } catch { /* empty body */ }
   if (!res.ok) throw new Error((data && data.detail) || `Request failed (${res.status})`);
@@ -69,6 +70,7 @@ async function loadConfig() {
   fill($("defaultModel"), state.config.model);
   fill($("modelPick"), state.model || state.config.model);
   $("keyNote").classList.toggle("hidden", state.config.has_api_key);
+  $("logout").classList.toggle("hidden", !state.config.auth_enabled);
   $("searchBtn").disabled = !state.config.has_api_key;
   $("sentence").disabled = !state.config.has_api_key;
 }
@@ -154,6 +156,9 @@ function newSearch() {
 
 $("newSearch").addEventListener("click", newSearch);
 $("openSettings").addEventListener("click", openSettings);
+$("logout").addEventListener("click", async () => {
+  try { await fetch("/api/logout", { method: "POST" }); } finally { location.href = "/login"; }
+});
 $("keyNoteLink").addEventListener("click", openSettings);
 document.querySelectorAll(".chip").forEach((chip) =>
   chip.addEventListener("click", () => { $("sentence").value = chip.textContent; $("sentence").focus(); }));

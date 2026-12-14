@@ -1,11 +1,14 @@
-"""App settings (API key, default model) kept in app_data/settings.json."""
+"""App settings (API key, default model, shared password) kept in app_data/settings.json."""
 from __future__ import annotations
 
 import json
 import os
+import secrets
 from pathlib import Path
 
-from app import models_catalog
+from app import auth, models_catalog
+
+MIN_PASSWORD_LENGTH = 8
 
 
 class SettingsStore:
@@ -19,6 +22,12 @@ class SettingsStore:
             return json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             return {}
+
+    def _save(self, data: dict) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        os.replace(tmp, self.path)
 
     def api_key(self) -> str | None:
         env = os.environ.get("ANTHROPIC_API_KEY", "").strip()
@@ -38,5 +47,27 @@ class SettingsStore:
             data["api_key"] = api_key.strip()
         if model is not None:
             data["model"] = model
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        self._save(data)
+
+    # --- shared password ---
+    def has_password(self) -> bool:
+        return bool(self.load().get("password_hash"))
+
+    def set_password(self, password: str) -> None:
+        if len(password) < MIN_PASSWORD_LENGTH:
+            raise ValueError(f"The password must be at least {MIN_PASSWORD_LENGTH} characters long.")
+        if len(password) > auth.MAX_PASSWORD_LENGTH:
+            raise ValueError(f"The password can be at most {auth.MAX_PASSWORD_LENGTH} characters long.")
+        data = self.load()
+        data["password_hash"] = auth.hash_password(password)
+        data.setdefault("session_secret", secrets.token_hex(32))
+        self._save(data)
+
+    def check_password(self, password: str) -> bool:
+        stored = self.load().get("password_hash")
+        return bool(stored) and auth.verify_password(password, stored)
+
+    def session_key(self) -> bytes:
+        """Signing key for session cookies; changes when the password changes."""
+        data = self.load()
+        return (data.get("session_secret", "") + data.get("password_hash", "")).encode("utf-8")

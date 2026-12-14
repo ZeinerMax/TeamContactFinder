@@ -7,3 +7,5 @@ app_data/
 *.xlsx
 run.log
 run_*.out
+logs/
+deploy/windows/server-settings.bat
