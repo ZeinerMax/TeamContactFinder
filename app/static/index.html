@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TeamContactFinder</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <button class="new" id="newSearch">+ New search</button>
+    <div class="lbl">Past searches</div>
+    <div id="history" class="history"></div>
+    <button class="settings-link" id="openSettings">⚙ Settings</button>
+  </aside>
+
+  <main class="main">
+    <!-- 1. Start -->
+    <section id="viewStart" class="view center">
+      <h1>What teams are you looking for?</h1>
+      <p class="muted">Describe it in plain words. Claude turns it into search settings for the finder.</p>
+      <form id="searchForm" class="bigsearch">
+        <input id="sentence" autocomplete="off"
+               placeholder="e.g. youth ski racing clubs in Tyrol and Salzburg that already have sponsors">
+        <button type="submit" id="searchBtn">Search</button>
+      </form>
+      <p id="keyNote" class="note hidden">Add your Anthropic API key in <a href="#" id="keyNoteLink">Settings</a> to start.</p>
+      <p id="startError" class="error hidden"></p>
+      <div class="examples">
+        <button class="chip">sponsored mountainbike teams in Austria</button>
+        <button class="chip">Czech ice hockey clubs in regional leagues</button>
+        <button class="chip">Swiss ski clubs with sponsors, 20 max</button>
+      </div>
+    </section>
+
+    <!-- 2. Settings check + run -->
+    <section id="viewSetup" class="view hidden">
+      <div class="query" id="setupSentence"></div>
+      <div class="card">
+        <div class="card-head">
+          <h4>Claude set up this search. Change anything before running.</h4>
+          <label class="by">Set up by
+            <select id="modelPick"></select>
+          </label>
+        </div>
+        <div class="grid">
+          <label for="fPhrase">Search phrase</label><input id="fPhrase">
+          <label for="fCountry">Country</label><input id="fCountry">
+          <label for="fRegions">Regions</label><input id="fRegions" placeholder="comma separated, empty = country defaults">
+          <label for="fLanguage">Language</label>
+          <select id="fLanguage"><option value="">auto</option><option>de</option><option>en</option><option>cs</option></select>
+          <label for="fMax">Max teams</label><input id="fMax" type="number" min="1" max="200">
+          <label for="fOutput">Saved as</label><input id="fOutput">
+          <label for="fTitle">History label</label><input id="fTitle">
+        </div>
+        <p id="setupError" class="error hidden"></p>
+        <div class="btns">
+          <button class="btn" id="previewBtn">Preview candidates only (dry run)</button>
+          <button class="btn pri" id="runBtn">Run search</button>
+        </div>
+      </div>
+      <div id="progress" class="progress hidden">
+        <div><b id="progressTitle">Running</b> <span id="progressText" class="muted"></span></div>
+        <div class="bar"><i id="progressBar"></i></div>
+        <div class="log" id="log"></div>
+      </div>
+    </section>
+
+    <!-- 3. Results -->
+    <section id="viewResults" class="view hidden">
+      <div class="top">
+        <h3 id="resultsTitle"></h3>
+        <a class="btn pri" id="downloadBtn" href="#">⬇ Download Excel</a>
+      </div>
+      <p id="resultsMeta" class="muted small"></p>
+      <div class="tabs" id="tabs">
+        <button data-tab="contacts" class="on">Contacts</button>
+        <button data-tab="skipped">Skipped</button>
+        <button data-tab="run_log">Run log</button>
+      </div>
+      <p id="resultsError" class="error hidden"></p>
+      <div class="table-wrap"><table id="table"></table></div>
+    </section>
+  </main>
+</div>
+
+<!-- Settings dialog -->
+<dialog id="settingsDialog">
+  <form method="dialog" id="settingsForm">
+    <h3>Settings</h3>
+    <label>Anthropic API key
+      <input id="apiKey" type="password" autocomplete="off" placeholder="sk-ant-...">
+    </label>
+    <p id="keyStatus" class="muted small"></p>
+    <label>Default Claude model
+      <select id="defaultModel"></select>
+    </label>
+    <p class="muted small">Claude only turns your sentence into search settings; the finder does the searching.</p>
+    <div class="btns">
+      <button class="btn" value="cancel" formnovalidate>Cancel</button>
+      <button class="btn pri" id="saveSettings" value="save">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

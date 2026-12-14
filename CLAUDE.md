@@ -20,6 +20,7 @@ Phrase, country and regions are given per run. Nothing is hardcoded to a sport o
 - `tcf/export.py`: Excel output (Contacts, Skipped, Run Log sheets). `checkpoint()` saves after every team.
 - `tcf/cache.py`: one `.cache_<output-name>.sqlite` per output file.
 - `suppress.csv`: emails and domains to blank out.
+- `app/`: browser app (`python -m app` or `Start TeamContactFinder.bat`). FastAPI on 127.0.0.1; Claude (`app/interpreter.py`) turns a sentence into settings, `app/runner.py` runs `main.py` as a subprocess and parses its `Added`/`Skipped` log lines, `app/xlsx_reader.py` reads results. Data in `app_data/` (settings incl. API key, history). Models listed in `app/models_catalog.py`. Tests in `tests/test_app/`.
 
 ## Output columns (Contacts)
 Team, sport, country, region, level, website, manager/role, personal and generic email, best lead, socials, **Current Sponsors, Sponsor Count, Funding Tier (est.), Partnership Chance, Sponsor Assessment**, sources, date, confidence, fit notes, notes.

@@ -300,6 +300,7 @@ def main(argv: list[str] | None = None) -> int:
 
     for url, reason in skipped:
         exporter.add_skipped(SkippedEntry(url, reason, dt.date.today().isoformat()))
+        logger.info("Skipped %s: %s", url, reason)
 
     stats = {"processed": 0, "with_manager": 0, "with_email": 0, "skipped_existing": 0, "skipped_resume": 0}
 
@@ -317,6 +318,7 @@ def main(argv: list[str] | None = None) -> int:
             fetched = crawl_site(fetcher, candidate, cfg)
             if not fetched:
                 exporter.add_skipped(SkippedEntry(candidate.url, "site unreachable", dt.date.today().isoformat()))
+                logger.info("Skipped %s: %s", candidate.url, "site unreachable")
                 cache.mark_domain_processed(candidate.domain, "unreachable")
                 continue
 
@@ -328,6 +330,8 @@ def main(argv: list[str] | None = None) -> int:
                 row.generic_email = ""
 
             exporter.add_contact_row(row)
+            logger.info("Added %s (%s)", candidate.domain, getattr(row.confidence, "value", row.confidence))
+            exporter.checkpoint()  # keep collected teams if the run is interrupted
             cache.mark_domain_processed(candidate.domain, "added")
 
             stats["processed"] += 1
@@ -338,6 +342,7 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as exc:
             logger.error("Failed processing %s: %s", candidate.url, exc)
             exporter.add_skipped(SkippedEntry(candidate.url, f"error: {exc}", dt.date.today().isoformat()))
+            logger.info("Skipped %s: %s", candidate.url, f"error: {exc}")
             cache.mark_domain_processed(candidate.domain, "error")
 
     for entry in run_log_entries:
