@@ -1,0 +1,184 @@
+# TeamContactFinder configuration
+# All free-text values here are read at startup. Edit and rerun — no code changes needed.
+
+search:
+  provider: ddgs            # ddgs (free, default) | brave | serper
+  max_query_variants: 6     # kept low on purpose for risk-free test runs; raise once yield looks stable
+  max_results_per_query: 10
+  request_delay_seconds: 2.0   # pause between search queries (separate from per-domain crawl delay)
+  cache_ttl_hours: 168         # 7 days; cached search results are reused within this window
+  api_keys:
+    brave: ""     # set BRAVE_API_KEY env var instead if you don't want it in this file
+    serper: ""    # set SERPER_API_KEY env var instead
+
+crawl:
+  user_agent: "TeamContactFinderBot/0.1 (+contact: you@example.com; research use, respects robots.txt)"
+  max_pages_per_site: 8
+  domain_delay_seconds: [1.0, 3.0]   # randomized delay range between requests to the same domain
+  request_timeout_seconds: 15
+  max_retries: 3
+  respect_robots_txt: true
+  use_playwright_fallback: false     # enable with --headless-browser flag, or set true here to always allow it
+  playwright_headless: true
+
+  # Page-path keywords used to prioritize which pages on a site get crawled.
+  # Impressum/legal-notice pages are always fetched first when found (DE/AT law requires
+  # owner/manager names there), everything else is best-effort within max_pages_per_site.
+  page_keywords:
+    impressum: ["impressum", "legal-notice", "legal", "imprint"]
+    contact: ["kontakt", "contact", "kontakty"]
+    about: ["ueber-uns", "über-uns", "about", "about-us", "o-nas", "o-nás", "verein", "club"]
+    team: ["team", "vorstand", "management", "mannschaft"]
+    sponsors: ["sponsoren", "sponsors", "partner", "sponzori", "sponzoři"]
+
+extraction:
+  use_llm_extraction: false   # Phase 1 default: OFF. No paid LLM calls unless you turn this on later.
+
+  # Role keywords that identify a TEAM MANAGER / OWNER (not riders, coaches, or generic board members).
+  role_keywords:
+    de: ["teammanager", "team-manager", "teamchef", "teamleiter", "inhaber", "geschäftsführer",
+         "geschaeftsfuehrer", "obmann", "obfrau", "präsident", "praesident", "vereinsobmann",
+         "sportdirektor", "geschäftsführerin", "vorsitzender", "vorsitzende"]
+    en: ["team manager", "team principal", "owner", "founder", "managing director", "director",
+         "general manager", "president", "ceo"]
+    cs: ["majitel", "majitelka", "manažer", "manazer", "ředitel", "reditel", "jednatel",
+         "předseda", "predseda"]
+
+  # Generic (non-personal) email local-parts — anything else with a plausible name is "personal".
+  generic_email_prefixes:
+    - info
+    - office
+    - kontakt
+    - contact
+    - team
+    - admin
+    - buero
+    - büro
+    - sekretariat
+    - anfragen
+    - management
+    - mail
+    - hello
+    - club
+    - verein
+
+  # Link/alt texts that appear in sponsor sections but are navigation, not sponsors.
+  sponsor_junk_terms: ["home", "startseite", "kontakt", "contact", "impressum", "datenschutz", "mehr", "mehr erfahren",
+                       "more", "read more", "alle sponsoren", "sponsoren", "sponsors", "partner", "logo", "image",
+                       "zurück", "weiter", "menu", "menü", "login", "newsletter", "facebook", "instagram"]
+
+  # Brands whose presence suggests a well-funded team (used for the funding-tier estimate).
+  major_sponsor_brands: ["audi", "swisscom", "raiffeisen", "ubs", "credit suisse", "migros", "coop", "helvetia",
+                         "red bull", "longines", "swatch", "rolex", "omv", "mercedes", "bmw", "porsche",
+                         "sunrise", "axa", "zurich", "mobiliar", "visana", "toyota", "nestle", "nestlé",
+                         "rivella", "ovomaltine", "stöckli", "stoeckli", "atomic", "head", "rossignol", "salomon",
+                         "fischer", "voelkl", "völkl", "descente", "uvex", "leki", "scott", "oakley"]
+
+  sponsor_section_keywords: ["sponsor", "sponsoren", "sponzori", "sponzoři", "partner", "partneri", "partnerzy"]
+
+filter:
+  # Domains that are never official team sites — always rejected as candidates.
+  blocklist_domains:
+    - facebook.com
+    - instagram.com
+    - linkedin.com
+    - twitter.com
+    - x.com
+    - youtube.com
+    - wikipedia.org
+    - amazon.de
+    - amazon.com
+    - ebay.de
+    - google.com
+    - maps.google.com
+    - tiktok.com
+    - pinterest.com
+    # News outlets / magazines / directories / live-timing sites -- not team homepages.
+    # Curated from observed false positives; expect to keep adding to this over time.
+    - krone.at
+    - derstandard.at
+    - orf.at
+    - kleinezeitung.at
+    - lines-mag.at
+    - findasponsor.de
+    - mtbproject.com
+    - dolomitenmann.com
+    # Elite/World-Cup-level searches surface sponsor BRAND sites and resort/government
+    # pages alongside real team sites -- curated from the Switzerland slalom skiing test.
+    - snow-online.com
+    - skiracing.com
+    - helvetia.com          # insurance sponsor, not a team
+    - descente.com          # apparel sponsor, not a team
+    - stoeckli.ch           # ski equipment manufacturer/sponsor, not a team
+    - sunrise.ch            # telecom sponsor, not a team
+    - audi.com
+    - audi-mediacenter.com
+    - longines.com
+    - certina.com
+    - swatch.com
+    - chiq.com
+    - colmar.com
+    - craftsportswear.com
+    - sun-valley.com
+    - outlook.com           # mail-redirect link, not a site
+    - joska.com
+    - hoverair.com
+    - nussli.com
+    - technoalpin.com
+    - ct-group.com
+    - ffskis.com
+    - liski.it
+    - prinoth.com
+    - zaugg.swiss
+    - azerbaijan.travel
+    - gruyere.com
+    - hylo.ch
+    - switzerland2038.com   # Olympic bid site, not a team
+    - slalom.com            # US consulting firm -- name collision with "slalom skiing"
+    - samnaun.ch            # ski resort town site, not a team
+    - graechen.ch           # ski resort town site, not a team
+    - anzere.ch             # ski resort town site, not a team
+    - cransmontana2027.ch   # Olympic bid site, not a team
+    - gr.ch                 # cantonal government site, not a team
+    - vs.ch                 # cantonal government site, not a team
+    - bsv.ch                # Swiss federal social insurance office, not a team
+
+  # News / results / shop / aggregator URL patterns to reject as candidates (not team homepages).
+  reject_path_keywords:
+    - "/news/"
+    - "/ergebnisse/"
+    - "/ergebnis/"
+    - "/results/"
+    - "/shop/"
+    - "/produkt/"
+    - "/product/"
+    - "/wiki/"
+    - "/artikel/"
+    - "/article/"
+
+  # Federation / league directory domains: NOT used as final contact sources, but followed
+  # one level to discover individual team websites.
+  directory_domains:
+    - oesv.at
+    - oerv.at
+    - bergsport.at
+    - fis-ski.com
+    - uci.org
+    - cstv.cz
+    - cyklistika.cz
+    - swiss-ski.ch
+
+# Country -> default local language for query generation (ISO 639-1 codes).
+country_languages:
+  austria: de
+  germany: de
+  switzerland: de
+  czechia: cs
+  czech republic: cs
+  slovakia: cs
+
+export:
+  output_sheet: "Contacts"
+  skipped_sheet: "Skipped"
+  run_log_sheet: "Run Log"
+  suppress_list_file: "suppress.csv"

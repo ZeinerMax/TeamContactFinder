@@ -1,0 +1,5 @@
+type,value
+# type is "email" or "domain". Rows here are never written to the output Excel file.
+# example:
+# email,someone@example.com
+# domain,example.com
