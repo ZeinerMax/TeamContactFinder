@@ -37,6 +37,13 @@ if (-not $hasPassword) {
     throw "No shared password is set yet. Run:  venv\Scripts\python.exe -m app set-password   and then run this script again."
 }
 
+# 0. The server runs as SYSTEM, so nobody else may be able to edit the code or read the key and password hash.
+#    Only SYSTEM, Administrators and the person running this script keep access to the project folder.
+$me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+icacls $root /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*${me}:(OI)(CI)M" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Could not restrict the permissions of $root." }
+Write-Host "Folder permissions restricted to SYSTEM, Administrators and you."
+
 # 1. Settings read by run-server.bat
 $settingsBat = Join-Path $PSScriptRoot "server-settings.bat"
 Set-Content -Path $settingsBat -Encoding ASCII -Value @("@echo off", "set `"TCF_HOST_NAME=$HostName`"", "set `"TCF_PORT=$Port`"")
@@ -60,9 +67,24 @@ Write-Host "Scheduled task '$taskName' registered."
 # 3. Firewall: only Tailscale addresses may connect
 $ruleName = "TeamContactFinder (Tailscale only)"
 Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port `
-    -RemoteAddress "100.64.0.0/10" -Profile Any | Out-Null
-Write-Host "Firewall rule '$ruleName' added (port $Port, Tailscale addresses only)."
+try {
+    New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port `
+        -RemoteAddress "100.64.0.0/10" -InterfaceAlias "Tailscale" -Profile Any -ErrorAction Stop | Out-Null
+    Write-Host "Firewall rule '$ruleName' added (port $Port, Tailscale network adapter only)."
+} catch {
+    New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port `
+        -RemoteAddress "100.64.0.0/10" -Profile Any | Out-Null
+    Write-Warning "Could not tie the rule to the Tailscale adapter (is Tailscale installed and running?). It allows 100.64.0.0/10 only."
+}
+
+# Leftover rules for python.exe can undo this rule: a Block rule wins over our Allow, an Allow for any address removes the limit.
+$leftover = @(Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue |
+    Where-Object { $_.Program -like "*python*.exe" } |
+    ForEach-Object { Get-NetFirewallRule -AssociatedNetFirewallApplicationFilter $_ -ErrorAction SilentlyContinue } |
+    Where-Object { $_.Enabled -eq "True" -and $_.Direction -eq "Inbound" })
+foreach ($r in $leftover) {
+    Write-Warning "Existing inbound firewall rule for python.exe: '$($r.DisplayName)' ($($r.Action)). Remove it if it came from a Windows pop-up:  Remove-NetFirewallRule -DisplayName '$($r.DisplayName)'"
+}
 
 # 4. Power: never sleep or hibernate on mains, do nothing when the lid is closed
 powercfg /change standby-timeout-ac 0 | Out-Null

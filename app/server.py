@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import math
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -70,6 +71,7 @@ def create_app(project_dir: Path, data_dir: Path,
     runs = run_manager or RunManager(project_dir)
     extra_hosts = list(allowed_hosts)
     throttle = auth.LoginThrottle()
+    login_lock = threading.Lock()  # check, verify and record as one step, so parallel guesses cannot beat the limit
 
     def on_finish(run_id: str, exit_code: int, added: int) -> None:
         entry = history.get(run_id)
@@ -141,20 +143,21 @@ def create_app(project_dir: Path, data_dir: Path,
     @app.post("/api/login")
     def do_login(body: LoginIn, request: Request):
         client = request.client.host if request.client else "unknown"
-        wait = throttle.blocked_for(client)
-        if wait:
-            minutes = max(1, math.ceil(wait / 60))
-            raise HTTPException(429, f"Too many attempts. Try again in {minutes} minute{'s' if minutes != 1 else ''}.")
-        if not settings.has_password():
-            return {"ok": True}
-        if not settings.check_password(body.password):
-            throttle.record_failure(client)
-            raise HTTPException(401, "Wrong password")
-        throttle.reset(client)
+        with login_lock:
+            wait = throttle.blocked_for(client)
+            if wait:
+                minutes = max(1, math.ceil(wait / 60))
+                raise HTTPException(429, f"Too many attempts. Try again in {minutes} minute{'s' if minutes != 1 else ''}.")
+            if not settings.has_password():
+                return {"ok": True}
+            if not settings.check_password(body.password):
+                throttle.record_failure(client)
+                raise HTTPException(401, "Wrong password")
+            throttle.reset(client)
         response = JSONResponse({"ok": True})
         response.set_cookie(
             SESSION_COOKIE, auth.make_token(settings.session_key(), time.time() + SESSION_DAYS * 86400),
-            max_age=SESSION_DAYS * 86400, httponly=True, samesite="strict",
+            max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax",
             secure=request.url.scheme == "https",
         )
         return response

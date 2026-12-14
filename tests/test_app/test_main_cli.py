@@ -39,3 +39,13 @@ def test_allowed_hosts_merge_flags_and_env():
     env = {"TCF_ALLOWED_HOSTS": "laptop, , other,thinkpad"}
     assert cli.allowed_hosts(a, env) == ["thinkpad", "laptop", "other"]
     assert cli.allowed_hosts(cli.parse_args([]), {}) == []
+
+
+def test_main_ignores_proxy_headers(tmp_path, monkeypatch):
+    # X-Forwarded-For must not be able to change the address the login throttle sees
+    captured = {}
+    monkeypatch.setattr(cli, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(cli, "create_app", lambda *a, **k: object())
+    monkeypatch.setattr(cli.uvicorn, "run", lambda app, **kw: captured.update(kw))
+    assert cli.main(["--no-browser", "--port", "8791"]) == 0
+    assert captured["proxy_headers"] is False

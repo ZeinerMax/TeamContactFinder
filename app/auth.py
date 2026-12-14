@@ -79,6 +79,10 @@ class LoginThrottle:
 
     def record_failure(self, client: str) -> None:
         now = self.clock()
+        for stale in [c for c, until in self._until.items() if until <= now]:
+            del self._until[stale]
+        for stale in [c for c, ts in self._failures.items() if not ts or now - ts[-1] >= self.window]:
+            del self._failures[stale]
         recent = [t for t in self._failures.get(client, []) if now - t < self.window]
         recent.append(now)
         if len(recent) >= self.max_failures:

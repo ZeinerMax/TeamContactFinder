@@ -1,18 +1,31 @@
 @echo off
 rem Pulls the latest version from GitHub, installs requirements and restarts the server.
 cd /d "%~dp0..\.."
+set "TCF_PORT=8765"
+if exist "deploy\windows\server-settings.bat" call "deploy\windows\server-settings.bat"
+
+net session >nul 2>&1
+if errorlevel 1 (set "ELEVATED=0") else (set "ELEVATED=1")
+
+if "%ELEVATED%"=="1" call :stopserver
+
 git pull --ff-only
 if errorlevel 1 goto fail
 "venv\Scripts\python.exe" -m pip install -q -r requirements.txt
 if errorlevel 1 goto fail
-net session >nul 2>&1
-if errorlevel 1 goto notadmin
-schtasks /end /tn TeamContactFinder >nul 2>&1
+
+if "%ELEVATED%"=="0" goto notadmin
 schtasks /run /tn TeamContactFinder
 if errorlevel 1 goto fail
 echo.
 echo Updated and restarted.
 pause
+exit /b 0
+
+:stopserver
+schtasks /end /tn TeamContactFinder >nul 2>&1
+rem ending the task stops the batch file but can leave python running, so stop whatever still listens on the port
+powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort %TCF_PORT% -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }"
 exit /b 0
 
 :notadmin

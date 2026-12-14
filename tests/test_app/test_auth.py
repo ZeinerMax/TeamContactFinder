@@ -60,3 +60,14 @@ def test_throttle_reset_clears():
         th.record_failure("a")
     th.reset("a")
     assert th.blocked_for("a") == 0
+
+
+def test_throttle_forgets_stale_clients():
+    clock = Clock()
+    th = auth.LoginThrottle(clock=clock)
+    th.record_failure("old-client")
+    for _ in range(5):
+        th.record_failure("locked-client")
+    clock.t += 5000
+    th.record_failure("new-client")
+    assert "old-client" not in th._failures and "locked-client" not in th._until

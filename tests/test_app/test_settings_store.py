@@ -67,3 +67,9 @@ def test_session_key_stable_but_changes_with_password(tmp_path):
 
 def test_check_password_false_when_none_set(tmp_path):
     assert SettingsStore(tmp_path / "s.json").check_password("anything") is False
+
+
+def test_overlong_password_rejected_because_login_could_never_accept_it(tmp_path):
+    with pytest.raises(ValueError):
+        SettingsStore(tmp_path / "s.json").set_password("x" * 1025)
+    SettingsStore(tmp_path / "s.json").set_password("x" * 1024)

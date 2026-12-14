@@ -33,3 +33,8 @@ def test_same_origin():
     assert not same_origin("https://evil.example", "laptop:8765")
     assert not same_origin("null", "laptop:8765")
     assert not same_origin("", "laptop:8765")
+
+
+@pytest.mark.parametrize("host", ["[::1]evil.example", "localhost:abc", "localhost:", "localhost:99999999", "[::1]:", "100.64.0.1:x"])
+def test_malformed_host_or_port_rejected(host):
+    assert not is_allowed_host(host)

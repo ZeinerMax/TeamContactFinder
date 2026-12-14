@@ -222,7 +222,7 @@ def test_login_flow_and_logout(tmp_path):
     ok = login(c)
     assert ok.status_code == 200 and ok.json() == {"ok": True}
     cookie = ok.headers["set-cookie"].lower()
-    assert "httponly" in cookie and "samesite=strict" in cookie
+    assert "httponly" in cookie and "samesite=lax" in cookie
     assert c.get("/api/history").status_code == 200
     assert c.get("/").status_code == 200
     assert c.post("/api/logout").status_code == 200
@@ -285,3 +285,11 @@ def test_origin_must_match_host(tmp_path):
     assert c.post("/api/config", json=body, headers={"host": "thinkpad:8765", "origin": "https://evil.example"}).status_code == 403
     assert c.post("/api/config", json=body, headers={"host": "thinkpad:8765", "origin": "http://thinkpad:8765"}).status_code == 200
     assert c.post("/api/config", json=body).status_code == 200  # no Origin header (scripts, curl)
+
+
+def test_parallel_wrong_logins_cannot_exceed_the_limit(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    c = make_auth(tmp_path)
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        codes = list(pool.map(lambda _: login(c, "wrong password").status_code, range(24)))
+    assert codes.count(401) == 5 and codes.count(429) == 19

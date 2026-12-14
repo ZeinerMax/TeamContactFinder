@@ -56,6 +56,8 @@ class SettingsStore:
     def set_password(self, password: str) -> None:
         if len(password) < MIN_PASSWORD_LENGTH:
             raise ValueError(f"The password must be at least {MIN_PASSWORD_LENGTH} characters long.")
+        if len(password) > auth.MAX_PASSWORD_LENGTH:
+            raise ValueError(f"The password can be at most {auth.MAX_PASSWORD_LENGTH} characters long.")
         data = self.load()
         data["password_hash"] = auth.hash_password(password)
         data.setdefault("session_secret", secrets.token_hex(32))

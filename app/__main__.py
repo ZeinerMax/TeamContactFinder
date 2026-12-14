@@ -105,7 +105,8 @@ def main(argv: Iterable[str] | None = None) -> int:
             threading.Timer(1.0, lambda: webbrowser.open(url)).start()
     else:
         print(f"TeamContactFinder is listening on {args.host}:{port}")
-    uvicorn.run(app, host=args.host, port=port, log_level="warning")
+    # proxy_headers=False: never trust X-Forwarded-For/-Proto, so the login throttle sees the real address
+    uvicorn.run(app, host=args.host, port=port, log_level="warning", proxy_headers=False)
     return 0
 
 
