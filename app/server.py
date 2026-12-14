@@ -3,22 +3,22 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import math
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 import anthropic
-from urllib.parse import urlparse
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from app import models_catalog
+from app import auth, models_catalog
+from app.hostcheck import is_allowed_host, same_origin
 from app.history import HistoryEntry, HistoryStore, count_contacts
 from app.interpreter import InterpretError, interpret
 from app.runner import RunBusy, RunManager
@@ -27,13 +27,19 @@ from app.settings_store import SettingsStore
 from app.xlsx_reader import read_results
 
 STATIC_DIR = Path(__file__).parent / "static"
-LOCAL_HOSTS = ["127.0.0.1", "localhost"]
+SESSION_COOKIE = "tcf_session"
+SESSION_DAYS = 30
+PUBLIC_PATHS = {"/login", "/api/login", "/api/logout"}
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 class ConfigIn(BaseModel):
     api_key: str | None = None
     model: str | None = None
+
+
+class LoginIn(BaseModel):
+    password: str
 
 
 class InterpretIn(BaseModel):
@@ -54,13 +60,16 @@ def _default_client(key: str):
 
 def create_app(project_dir: Path, data_dir: Path,
                client_factory: Callable[[str], Any] = _default_client,
-               run_manager: RunManager | None = None) -> FastAPI:
+               run_manager: RunManager | None = None,
+               allowed_hosts: Iterable[str] = ()) -> FastAPI:
     project_dir, data_dir = Path(project_dir), Path(data_dir)
     settings = SettingsStore(data_dir / "settings.json")
     history = HistoryStore(data_dir / "history.json", project_dir)
     history.mark_interrupted()
     history.import_existing_xlsx()
     runs = run_manager or RunManager(project_dir)
+    extra_hosts = list(allowed_hosts)
+    throttle = auth.LoginThrottle()
 
     def on_finish(run_id: str, exit_code: int, added: int) -> None:
         entry = history.get(run_id)
@@ -87,21 +96,33 @@ def create_app(project_dir: Path, data_dir: Path,
             parts.append(f"{field}: {err.get('msg', 'invalid value')}")
         return JSONResponse({"detail": "Please check the settings. " + "; ".join(parts)}, status_code=422)
 
+    def is_logged_in(request: Request) -> bool:
+        return auth.verify_token(settings.session_key(), request.cookies.get(SESSION_COOKIE, ""))
+
     @app.middleware("http")
-    async def same_origin_only(request: Request, call_next):
-        # Other websites open in the browser must not change settings or start runs.
+    async def guard(request: Request, call_next):
+        host = request.headers.get("host", "")
+        # 1. Host header: stops DNS rebinding (a foreign name pointing at this machine).
+        if not is_allowed_host(host, extra_hosts):
+            return JSONResponse({"detail": "Host not allowed"}, status_code=400)
+        # 2. Origin: other websites open in the browser must not change settings or start runs.
         origin = request.headers.get("origin")
-        if request.method not in ("GET", "HEAD", "OPTIONS") and origin:
-            if urlparse(origin).hostname not in LOCAL_HOSTS:
-                return JSONResponse({"detail": "Cross-site request blocked"}, status_code=403)
+        if request.method not in ("GET", "HEAD", "OPTIONS") and origin and not same_origin(origin, host):
+            return JSONResponse({"detail": "Cross-site request blocked"}, status_code=403)
+        # 3. Shared password (only when one is set).
+        path = request.url.path
+        if settings.has_password() and path not in PUBLIC_PATHS and not path.startswith("/static/"):
+            if not is_logged_in(request):
+                if path.startswith("/api/"):
+                    return JSONResponse({"detail": "Please log in"}, status_code=401)
+                return RedirectResponse("/login", status_code=302)
         return await call_next(request)
 
-    # Added last so it runs first: rejects DNS-rebinding requests aimed at 127.0.0.1.
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL_HOSTS)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
     def config_out() -> dict:
-        return {"has_api_key": bool(settings.api_key()), "model": settings.model(), "models": models_catalog.MODELS}
+        return {"has_api_key": bool(settings.api_key()), "model": settings.model(), "models": models_catalog.MODELS,
+                "auth_enabled": settings.has_password()}
 
     def entry_or_404(id: str) -> HistoryEntry:
         entry = history.get(id)
@@ -112,6 +133,37 @@ def create_app(project_dir: Path, data_dir: Path,
     @app.get("/")
     def index():
         return FileResponse(STATIC_DIR / "index.html")
+
+    @app.get("/login")
+    def login_page():
+        return FileResponse(STATIC_DIR / "login.html")
+
+    @app.post("/api/login")
+    def do_login(body: LoginIn, request: Request):
+        client = request.client.host if request.client else "unknown"
+        wait = throttle.blocked_for(client)
+        if wait:
+            minutes = max(1, math.ceil(wait / 60))
+            raise HTTPException(429, f"Too many attempts. Try again in {minutes} minute{'s' if minutes != 1 else ''}.")
+        if not settings.has_password():
+            return {"ok": True}
+        if not settings.check_password(body.password):
+            throttle.record_failure(client)
+            raise HTTPException(401, "Wrong password")
+        throttle.reset(client)
+        response = JSONResponse({"ok": True})
+        response.set_cookie(
+            SESSION_COOKIE, auth.make_token(settings.session_key(), time.time() + SESSION_DAYS * 86400),
+            max_age=SESSION_DAYS * 86400, httponly=True, samesite="strict",
+            secure=request.url.scheme == "https",
+        )
+        return response
+
+    @app.post("/api/logout")
+    def do_logout():
+        response = JSONResponse({"ok": True})
+        response.delete_cookie(SESSION_COOKIE)
+        return response
 
     @app.get("/api/config")
     def get_config():
