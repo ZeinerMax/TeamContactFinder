@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+**Status:** Executed 2026-12-14 (all 7 tasks, plus a fix pass after the final review), merged in PR #1. Deviations are listed in the PR and in `CLAUDE.md` (App gotchas, Ideas not yet done). Checkboxes below were not ticked during execution.
+
 **Goal:** A local browser app where the user types a plain-language request, Claude turns it into finder settings, the existing CLI runs, and past searches and their results can be browsed and downloaded.
 
 **Architecture:** A FastAPI server in a new `app/` package, bound to 127.0.0.1. It calls Claude once per search for structured settings, runs `main.py` as a subprocess, streams its per-team log lines to the browser over Server-Sent Events, and reads results straight from the `.xlsx`. The front end is plain HTML/CSS/JS with no build step, laid out like the approved mockup.

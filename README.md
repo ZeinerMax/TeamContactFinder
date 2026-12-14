@@ -107,6 +107,8 @@ public pointer instead (contact page URL, contact form URL, or a social profile 
 - **Skipped** sheet: rejected URLs and why.
 - **Run Log** sheet: query, date, result counts, errors.
 
+The workbook is saved after every team, so an interrupted run keeps what it collected so far.
+
 Reruns **append** new teams and **dedupe by registered domain** -- a domain already in
 the workbook is never overwritten, even if this run finds additional details for it.
 To refresh a specific team's row, delete it from the Contacts sheet and rerun.
@@ -141,6 +143,8 @@ interface both the free and paid implementations satisfy.
 
 Tests cover the extractors against saved HTML fixtures in `tests/fixtures/`, including
 German Impressum samples (Obmann, Geschäftsführer) and an obfuscated-email sample.
+`tests/test_app/` covers the app: settings and history storage, the Claude call (with a fake
+client, no real API calls), the workbook reader, the run manager and the HTTP API.
 
 ## Known limitations (Phase 1)
 

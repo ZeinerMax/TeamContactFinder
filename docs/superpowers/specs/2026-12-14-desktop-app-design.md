@@ -1,7 +1,7 @@
 # TeamContactFinder App: Design
 
 Date: 2026-12-14
-Status: approved 2026-12-14
+Status: approved and implemented 2026-12-14 (merged in PR #1, https://github.com/ZeinerMax/TeamContactFinder/pull/1)
 
 ## Intent
 
@@ -86,7 +86,7 @@ Smaller states the builder must cover: no API key set yet (the search box points
 - Windows 11, Python 3.12, existing `venv`.
 - The folder is not a git repo. The CLI must keep working and its 13 tests must keep passing.
 - Only one run at a time. The finder is polite and slow on purpose, and parallel runs would share rate limits. A second Run click while one is going is refused with a message.
-- If the app is closed mid-run, the run's history entry is marked "interrupted" on next launch. The Excel file keeps everything written up to that point, because the finder checkpoints after every team.
+- If the app is closed mid-run, the run's history entry is marked "interrupted" on next launch. The Excel file keeps everything written up to that point, because the finder checkpoints after every team. (Correction found in review: the finder did not actually checkpoint; `main.py` now calls `exporter.checkpoint()` after every added team.)
 
 ## Left to the builder
 
