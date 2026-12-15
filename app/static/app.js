@@ -353,6 +353,8 @@ async function openResults(h) {
   $("downloadBtn").href = `/api/searches/${encodeURIComponent(h.id)}/download`;
   showError("resultsError", "");
   $("table").replaceChildren();
+  $("tableFilter").value = "";
+  state.sort = null;
   try {
     state.results = await api(`/api/searches/${encodeURIComponent(h.id)}/results`);
   } catch (err) {
@@ -375,7 +377,8 @@ async function openResults(h) {
 document.querySelectorAll("#tabs button").forEach((b) =>
   b.addEventListener("click", () => selectTab(b.dataset.tab)));
 
-function selectTab(tab) {
+function selectTab(tab, keepView) {
+  if (!keepView) { state.sort = null; $("tableFilter").value = ""; }
   state.tab = tab;
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   if (!state.results) return;
@@ -389,12 +392,22 @@ function sponsorCell(list) {
   return el("td", {}, shown, rest > 0 ? el("span", { class: "more" }, `+${rest}`) : null);
 }
 
-const COLS = [
+// Each column: name, key(row) used for sorting (number or string), cell(row) builds the <td>, numeric = sorts biggest first.
+const CONTACT_COLS = [
   ["Team", (r) => r["Team Name"]],
   ["Region", (r) => r["City/Region"]],
   ["Manager / role", (r) => [r["Manager/Owner Name"], r["Role/Title"]].filter(Boolean).join(", ")],
   ["Email", (r) => r["Personal Work Email"] || r["Generic Team Email"] || r["Best Lead (if no email)"]],
-];
+].map(([name, get]) => ({ name, key: (r) => get(r) || "", cell: (r) => el("td", {}, get(r) || "—") }));
+CONTACT_COLS.push({
+  name: "Sponsors", numeric: true,
+  key: (r) => (r.sponsor_list || []).length,
+  cell: (r) => sponsorCell(r.sponsor_list || []),
+});
+
+function plainCols(headers) {
+  return headers.map((h) => ({ name: h, key: (r) => r[h] || "", cell: (r) => el("td", {}, linkify(r[h] || "")) }));
+}
 
 function linkify(value) {
   return /^https?:\/\/\S+$/i.test(value)
@@ -402,22 +415,62 @@ function linkify(value) {
     : value;
 }
 
-function renderContacts(sheet) {
+function visibleRows(sheet, cols) {
+  const q = $("tableFilter").value.trim().toLowerCase();
+  const rows = q
+    ? sheet.rows.filter((r) => (sheet.headers.map((h) => r[h] || "").join(" ") + " " + (r.sponsor_list || []).join(" ")).toLowerCase().includes(q))
+    : sheet.rows.slice();
+  const col = state.sort && cols.find((c) => c.name === state.sort.col);
+  if (col) {
+    const empty = (v) => v === "" || v == null;
+    rows.sort((a, b) => {
+      const x = col.key(a), y = col.key(b);
+      if (empty(x) !== empty(y)) return empty(x) ? 1 : -1;  // blanks always last
+      const c = typeof x === "number" && typeof y === "number"
+        ? x - y
+        : String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: "base" });
+      return c * state.sort.dir;
+    });
+  }
+  return { rows, filtered: !!q };
+}
+
+function headerCell(col) {
+  const on = state.sort && state.sort.col === col.name;
+  const arrow = on ? (state.sort.dir === 1 ? " ▲" : " ▼") : "";
+  const th = el("th", { class: "sortable" + (on ? " sorted" : ""), title: "Click to sort" }, col.name + arrow);
+  th.addEventListener("click", () => {
+    const firstDir = col.numeric ? -1 : 1;  // numbers: biggest on top first
+    state.sort = on ? { col: col.name, dir: -state.sort.dir } : { col: col.name, dir: firstDir };
+    rerenderTable();
+  });
+  return th;
+}
+
+function rerenderTable() {
+  if (state.results) selectTab(state.tab, true);
+}
+
+function drawTable(sheet, cols, emptyText, onRow) {
   const table = $("table");
-  if (!sheet.rows.length) {
-    table.replaceChildren(el("tr", {}, el("td", { class: "empty" }, "No contacts in this file.")));
+  const { rows, filtered } = visibleRows(sheet, cols);
+  $("filterCount").textContent = filtered ? `${rows.length} of ${sheet.rows.length} rows` : "";
+  const head = el("thead", {}, el("tr", {}, cols.map(headerCell)));
+  if (!rows.length) {
+    table.replaceChildren(head, el("tbody", {}, el("tr", {}, el("td", { class: "empty", colspan: cols.length },
+      filtered ? "No rows match the filter." : emptyText))));
     return;
   }
-  const head = el("tr", {}, COLS.map(([name]) => el("th", {}, name)), el("th", {}, "Sponsors"));
-  const body = [];
-  sheet.rows.forEach((r) => {
-    const tr = el("tr", { class: "row" },
-      COLS.map(([, get]) => el("td", {}, get(r) || "—")),
-      sponsorCell(r.sponsor_list || []));
-    tr.addEventListener("click", () => toggleDetail(tr, r, sheet.headers));
-    body.push(tr);
+  const body = rows.map((r) => {
+    const tr = el("tr", onRow ? { class: "row" } : {}, cols.map((c) => c.cell(r)));
+    if (onRow) tr.addEventListener("click", () => onRow(tr, r));
+    return tr;
   });
-  table.replaceChildren(el("thead", {}, head), el("tbody", {}, body));
+  table.replaceChildren(head, el("tbody", {}, body));
+}
+
+function renderContacts(sheet) {
+  drawTable(sheet, CONTACT_COLS, "No contacts in this file.", (tr, r) => toggleDetail(tr, r, sheet.headers));
 }
 
 function toggleDetail(tr, row, headers) {
@@ -429,20 +482,14 @@ function toggleDetail(tr, row, headers) {
   }
   tr.classList.add("open");
   const items = headers.flatMap((h) => [el("dt", {}, h), el("dd", {}, linkify(row[h] || "—"))]);
-  tr.after(el("tr", { class: "detail" }, el("td", { colspan: COLS.length + 1 }, el("dl", {}, items))));
+  tr.after(el("tr", { class: "detail" }, el("td", { colspan: CONTACT_COLS.length }, el("dl", {}, items))));
 }
 
 function renderPlain(sheet) {
-  const table = $("table");
-  if (!sheet.rows.length) {
-    table.replaceChildren(el("tr", {}, el("td", { class: "empty" }, "Nothing here.")));
-    return;
-  }
-  table.replaceChildren(
-    el("thead", {}, el("tr", {}, sheet.headers.map((h) => el("th", {}, h)))),
-    el("tbody", {}, sheet.rows.map((r) => el("tr", {}, sheet.headers.map((h) => el("td", {}, linkify(r[h] || "")))))),
-  );
+  drawTable(sheet, plainCols(sheet.headers), "Nothing here.", null);
 }
+
+$("tableFilter").addEventListener("input", rerenderTable);
 
 // ---------- boot ----------
 (async function boot() {

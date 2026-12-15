@@ -104,3 +104,9 @@ dialog::backdrop { background: rgba(0, 0, 0, .25); }
 dialog h3 { margin-top: 0; }
 dialog label { display: block; margin-top: 12px; color: #374151; }
 dialog label input, dialog label select { margin-top: 4px; }
+
+.filterbar { display: flex; align-items: center; gap: 12px; margin: 0 0 10px; }
+.filterbar input { border: 1px solid #d0d4da; border-radius: 6px; padding: 6px 10px; width: 320px; max-width: 100%; }
+th.sortable { cursor: pointer; user-select: none; }
+th.sortable:hover { background: #e8eaee; }
+th.sorted { color: #1d4ed8; }
