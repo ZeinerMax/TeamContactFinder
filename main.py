@@ -29,6 +29,7 @@ from tcf.extract import (
     extract_social_links,
     extract_sponsors,
     assess_sponsors,
+    rank_personal_emails,
 )
 from tcf.filter import classify_and_dedupe
 from tcf.models import Candidate, ContactRow, RunLogEntry, SkippedEntry
@@ -99,6 +100,29 @@ def crawl_site(fetcher: PoliteFetcher, candidate: Candidate, cfg: dict) -> dict[
         if page_html:
             fetched[link] = page_html
 
+    # No personal email yet? Look harder before settling for info@: fetch more team/contact/
+    # about pages (up to extra_pages_for_personal_email beyond the normal limit).
+    extra = cfg["crawl"].get("extra_pages_for_personal_email", 6)
+    generic_prefixes = cfg["extraction"]["generic_email_prefixes"]
+
+    def has_personal() -> bool:
+        return any(not e.is_generic for h in fetched.values() for e in extract_emails(h, "", generic_prefixes))
+
+    if extra > 0 and not has_personal():
+        extra_keys = ["team", "contact", "about", "impressum"]
+        candidates = []
+        for page in list(fetched.values()):
+            for key in extra_keys:
+                for link in fetcher.discover_links(page, home, page_keywords.get(key, [])):
+                    if link not in fetched and link not in candidates:
+                        candidates.append(link)
+        for link in candidates[:extra]:
+            page_html, _ = fetcher.fetch(link)
+            if page_html:
+                fetched[link] = page_html
+                if has_personal():
+                    break
+
     return fetched
 
 
@@ -117,6 +141,7 @@ def build_contact_row(
     sponsors: set[str] = set()
     all_text = ""
     personal_on_manager_page = False
+    all_emails: list = []
 
     # Impressum/Kontakt are legally reliable for naming the responsible person; About/Team
     # pages sometimes contain full bylaws text where role words appear in unrelated
@@ -140,11 +165,10 @@ def build_contact_row(
         all_text += " " + html
 
         emails = extract_emails(html, url, generic_prefixes)
+        all_emails.extend(emails)
         for e in emails:
             if e.is_generic and not generic_email:
                 generic_email = e.address
-            if not e.is_generic and not personal_email:
-                personal_email = e.address
             if not e.is_generic and url == manager_page_url:
                 personal_on_manager_page = True
 
@@ -153,6 +177,11 @@ def build_contact_row(
                 socials[platform] = link
 
         sponsors.update(extract_sponsors(html, sponsor_keywords))
+
+    # A personal address always wins over info@: prefer one matching the manager's name.
+    ranked = rank_personal_emails(all_emails, manager_name, manager_page_url)
+    if ranked:
+        personal_email = ranked[0].address
 
     from bs4 import BeautifulSoup
 

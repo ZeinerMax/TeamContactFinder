@@ -5,7 +5,7 @@ import logging
 import random
 import time
 import urllib.robotparser
-from urllib.parse import urljoin, urlparse
+from urllib.parse import unquote, urljoin, urlparse
 
 import requests
 from bs4 import BeautifulSoup
@@ -16,6 +16,22 @@ from tcf.cache import Cache
 logger = logging.getLogger(__name__)
 
 MIN_USEFUL_TEXT_LENGTH = 200  # below this, plain requests likely hit a JS shell page
+
+
+def _decode_response(resp) -> str:
+    """Decode with the right charset. requests assumes ISO-8859-1 when the header has no
+    charset, which garbles Czech letters (č, ř, ž, ě ...) on sites that rely on a <meta> tag."""
+    from bs4.dammit import EncodingDetector
+
+    ctype = resp.headers.get("content-type", "")
+    header_enc = resp.encoding if "charset" in ctype.lower() else None
+    detector = EncodingDetector(resp.content, known_definite_encodings=[header_enc] if header_enc else None)
+    for enc in detector.encodings:
+        try:
+            return resp.content.decode(enc)
+        except (UnicodeDecodeError, LookupError):
+            continue
+    return resp.content.decode("utf-8", errors="replace")
 
 
 class PoliteFetcher:
@@ -99,8 +115,7 @@ class PoliteFetcher:
         resp = self._session.get(url, timeout=self.timeout, allow_redirects=True)
         if resp.status_code >= 500:
             raise requests.HTTPError(f"Server error {resp.status_code} for {url}")
-        resp.encoding = resp.encoding or "utf-8"
-        return resp.text, resp.status_code
+        return _decode_response(resp), resp.status_code
 
     def _fetch_with_playwright(self, url: str) -> str | None:
         try:
@@ -130,7 +145,7 @@ class PoliteFetcher:
             parsed = urlparse(href)
             if parsed.netloc != base_domain:
                 continue
-            path_lower = parsed.path.lower()
+            path_lower = unquote(parsed.path).lower()
             if any(kw.lower() in path_lower for kw in keywords):
                 matches.append(href)
         return list(dict.fromkeys(matches))

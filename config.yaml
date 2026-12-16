@@ -14,6 +14,7 @@ search:
 crawl:
   user_agent: "TeamContactFinderBot/0.1 (+contact: you@example.com; research use, respects robots.txt)"
   max_pages_per_site: 8
+  extra_pages_for_personal_email: 6  # extra pages fetched when only info@-style addresses (or none) were found
   domain_delay_seconds: [1.0, 3.0]   # randomized delay range between requests to the same domain
   request_timeout_seconds: 15
   max_retries: 3
@@ -26,9 +27,9 @@ crawl:
   # owner/manager names there), everything else is best-effort within max_pages_per_site.
   page_keywords:
     impressum: ["impressum", "legal-notice", "legal", "imprint"]
-    contact: ["kontakt", "contact", "kontakty"]
-    about: ["ueber-uns", "über-uns", "about", "about-us", "o-nas", "o-nás", "verein", "club"]
-    team: ["team", "vorstand", "management", "mannschaft"]
+    contact: ["kontakt", "contact", "kontakty", "kontaktujte"]
+    about: ["ueber-uns", "über-uns", "about", "about-us", "o-nas", "o-nás", "o-klubu", "o-nas", "verein", "club"]
+    team: ["team", "vorstand", "management", "mannschaft", "tym", "tým", "vedeni", "vedení", "lide", "lidé", "zavodnici", "závodníci"]
     sponsors: ["sponsoren", "sponsors", "partner", "sponzori", "sponzoři"]
 
 extraction:
@@ -42,7 +43,8 @@ extraction:
     en: ["team manager", "team principal", "owner", "founder", "managing director", "director",
          "general manager", "president", "ceo"]
     cs: ["majitel", "majitelka", "manažer", "manazer", "ředitel", "reditel", "jednatel",
-         "předseda", "predseda"]
+         "předseda", "predseda", "předsedkyně", "predsedkyne", "ředitelka", "reditelka",
+         "jednatelka", "manažerka", "manazerka", "vedoucí týmu", "vedouci tymu", "majitel týmu"]
 
   # Generic (non-personal) email local-parts — anything else with a plausible name is "personal".
   generic_email_prefixes:
@@ -61,6 +63,13 @@ extraction:
     - hello
     - club
     - verein
+    - klub
+    - kancelar
+    - kancelář
+    - sekretar
+    - podatelna
+    - objednavky
+    - sponzori
 
   # Link/alt texts that appear in sponsor sections but are navigation, not sponsors.
   sponsor_junk_terms: ["home", "startseite", "kontakt", "contact", "impressum", "datenschutz", "mehr", "mehr erfahren",

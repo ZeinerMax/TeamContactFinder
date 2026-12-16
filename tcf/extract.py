@@ -10,21 +10,24 @@ from bs4 import BeautifulSoup
 
 from tcf.models import Confidence, EmailAddress, Person
 
+# Letter classes cover German, Czech, Slovak, Polish and Hungarian diacritics (Č Š Ž Ř Ě Ů Ď Ť Ň ...).
+_UP = "A-ZÀ-ÖØ-ÞČĎĚŇŘŠŤŮŽĽĹŔŁŚŹŻĄĘĆŃŐŰ"
+_LOW = "a-zß-öø-ÿčďěňřšťůžľĺŕłśźżąęćńőű"
 NAME_RE = re.compile(
-    r"\b([A-ZÄÖÜ][a-zäöüßà-ÿ]+(?:-[A-ZÄÖÜ][a-zäöüßà-ÿ]+)?\s"
-    r"[A-ZÄÖÜ][a-zäöüßà-ÿ]+(?:-[A-ZÄÖÜ][a-zäöüßà-ÿ]+)?)\b"
+    rf"(?<![{_UP}{_LOW}])([{_UP}][{_LOW}]+(?:-[{_UP}][{_LOW}]+)?\s"
+    rf"[{_UP}][{_LOW}]+(?:-[{_UP}][{_LOW}]+)?)(?![{_UP}{_LOW}])"
 )
 
 EMAIL_RE = re.compile(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+")
 
 OBFUSCATED_EMAIL_RE = re.compile(
     r"(?P<local>[a-zA-Z0-9_.+-]+)"
-    r"\s*(?:\[at\]|\(at\)|\{at\}|\bat\b)\s*"
-    r"(?P<domain>[a-zA-Z0-9-]+(?:\s*(?:\[dot\]|\(dot\)|\{dot\}|\bdot\b)\s*[a-zA-Z0-9-]+)+)",
+    r"\s*(?:\[at\]|\(at\)|\{at\}|\[zavináč\]|\(zavináč\)|\[zavinac\]|\(zavinac\)|\bat\b|\bzavináč\b|\bzavinac\b)\s*"
+    r"(?P<domain>[a-zA-Z0-9-]+(?:\s*(?:\[dot\]|\(dot\)|\{dot\}|\[tečka\]|\(tečka\)|\btečka\b|\btecka\b|\bdot\b)\s*[a-zA-Z0-9-]+)+)",
     re.IGNORECASE,
 )
 
-DOT_SEPARATOR_RE = re.compile(r"\s*(?:\[dot\]|\(dot\)|\{dot\}|\bdot\b)\s*", re.IGNORECASE)
+DOT_SEPARATOR_RE = re.compile(r"\s*(?:\[dot\]|\(dot\)|\{dot\}|\[tečka\]|\(tečka\)|\btečka\b|\btecka\b|\bdot\b)\s*", re.IGNORECASE)
 
 COMPETITIVE_LEVEL_KEYWORDS = [
     "bundesliga", "nationalteam", "national team", "continental", "world cup",
@@ -70,6 +73,26 @@ def extract_emails(html: str, url: str, generic_prefixes: list[str]) -> list[Ema
     return results
 
 
+def _ascii(text: str) -> str:
+    import unicodedata
+
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).lower()
+
+
+def rank_personal_emails(emails: list[EmailAddress], manager_name: str = "", manager_url: str = "") -> list[EmailAddress]:
+    """Personal (non-generic) addresses, best first: an address that contains the manager's
+    name (jan.novak@ for Jan Novák, diacritics ignored), then one found on the manager's page,
+    then the rest in the order they were found."""
+    parts = [p for p in re.split(r"[\s-]+", _ascii(manager_name)) if len(p) > 1]
+
+    def score(e: EmailAddress) -> int:
+        local = _ascii(e.address.split("@")[0])
+        name_hits = sum(1 for p in parts if p in local)
+        return -(2 * name_hits + (1 if manager_url and e.found_on_url == manager_url else 0))
+
+    return sorted((e for e in emails if not e.is_generic), key=score)  # sorted() is stable
+
+
 # Words that show up in NAME_RE matches but are never part of a real person's name --
 # organization nouns, titles, and common German pronoun/article pairs that happen to be
 # capitalized at the start of a sentence. Catches false positives like "Warme Kontakte"
@@ -80,8 +103,12 @@ NAME_STOPWORDS = [
     "club", "vorsitz", "generalsekretär", "geschäftsführer", "obmann", "präsident",
     "sportdirektor", "coach", "trainer", "warme", "schriftlich", "beschlussfassung",
     "satzung", "statuten", "versammlung", "protokoll", "mitglieder",
+    # Czech / Slovak organisation words and job titles (never part of a person's name)
+    "klub", "spolek", "sdružení", "sdruzeni", "svaz", "lyžařsk", "cyklistick", "kontakt",
+    "předseda", "predseda", "místopředseda", "ředitel", "reditel", "majitel", "jednatel",
+    "manažer", "manazer", "trenér", "trener", "vedoucí", "vedouci", "sportovní", "sportovni",
 ]
-NAME_STOPWORDS_EXACT = {"den", "der", "die", "das", "team"}
+NAME_STOPWORDS_EXACT = {"den", "der", "die", "das", "team", "tým", "pro", "ve", "na"}
 
 
 def _is_plausible_person_name(name: str) -> bool:
